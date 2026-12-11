@@ -39,7 +39,9 @@ jobs:
           SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_biwradPEk0HjBOSaHpPXeA_NZ-8Kyhq' }}
         run: |
           set -e
-          auth_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "${SUPABASE_URL}/auth/v1/health")
+          auth_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 \
+            -H "apikey: ${SUPABASE_KEY}" \
+            "${SUPABASE_URL}/auth/v1/health")
           echo "Supabase Auth health HTTP status: $auth_code"
           rest_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 \
             -H "apikey: ${SUPABASE_KEY}" \
