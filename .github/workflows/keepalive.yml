@@ -1,0 +1,51 @@
+name: Supabase & Render Free-Tier Keep-Alive
+
+on:
+  schedule:
+    # Run every 12 hours to prevent Supabase Free-Tier 7-day auto-pause
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Render Backend (/keepalive with /health fallback)
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://recoverai-aw05.onrender.com' }}
+        run: |
+          set -e
+          echo "Waking Render backend and triggering PostgreSQL keep-alive query..."
+          code=$(curl -sS -o /tmp/backend_resp.json -w "%{http_code}" \
+            --retry 3 --retry-delay 10 --max-time 90 \
+            "${BACKEND_URL}/keepalive" || true)
+          if [ "$code" = "404" ] || [ "$code" = "000" ]; then
+            code=$(curl -sS -o /tmp/backend_resp.json -w "%{http_code}" \
+              --retry 3 --retry-delay 10 --max-time 90 \
+              "${BACKEND_URL}/health")
+          fi
+          echo "Backend HTTP status: $code"
+          cat /tmp/backend_resp.json || true
+          echo ""
+          if [ "$code" != "200" ]; then
+            echo "::error::Backend keepalive returned HTTP $code (check if Supabase project is paused)."
+            exit 1
+          fi
+
+      - name: Ping Supabase PostgREST & Auth Health
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://ikgsrrmzxmmbumcdgxgq.supabase.co' }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_biwradPEk0HjBOSaHpPXeA_NZ-8Kyhq' }}
+        run: |
+          set -e
+          auth_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "${SUPABASE_URL}/auth/v1/health")
+          echo "Supabase Auth health HTTP status: $auth_code"
+          rest_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 \
+            -H "apikey: ${SUPABASE_KEY}" \
+            "${SUPABASE_URL}/rest/v1/workspaces?select=id&limit=1")
+          echo "Supabase PostgREST HTTP status: $rest_code"
+          if [ "$auth_code" != "200" ] || [ "$rest_code" != "200" ]; then
+            echo "::error::Supabase health check failed (auth=$auth_code, rest=$rest_code)."
+            exit 1
+          fi

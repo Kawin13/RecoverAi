@@ -7,6 +7,14 @@ def test_health_check(client):
     assert data["status"] == "healthy"
     assert "RecoverAI" in data["service"]
 
+def test_keepalive_ping(client):
+    response = client.get("/keepalive")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "alive"
+    assert data["database"] == "connected"
+    assert isinstance(data["workspaces_checked"], int)
+
 def test_get_dashboard(auth_client):
     response = auth_client.get("/api/dashboard")
     assert response.status_code == 200

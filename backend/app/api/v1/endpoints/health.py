@@ -20,6 +20,10 @@ def health_check(response: Response, db: Session = Depends(get_db)):
     db_err = None
     try:
         db.execute(text("SELECT 1"))
+        try:
+            db.execute(text("SELECT id FROM workspaces LIMIT 1"))
+        except Exception:
+            pass
         db_connected = True
     except Exception as exc:
         db_connected = False
@@ -144,4 +148,27 @@ def readiness_check(response: Response, db: Session = Depends(get_db)):
         "email_configured": bool(getattr(settings, "RESEND_API_KEY", "") and "placeholder" not in getattr(settings, "RESEND_API_KEY", "").lower()),
         "email_test_mode": bool(getattr(settings, "EMAIL_TEST_MODE", True)),
     }
+
+
+@router.get("/keepalive", tags=["Health"])
+def keepalive_ping(response: Response, db: Session = Depends(get_db)):
+    """
+    Lightweight database keep-alive endpoint for scheduled cron jobs.
+    Executes a minimal table read to reset managed PostgreSQL inactivity timers.
+    """
+    try:
+        workspace_count = db.execute(text("SELECT count(*) FROM workspaces")).scalar()
+        return {
+            "status": "alive",
+            "database": "connected",
+            "workspaces_checked": int(workspace_count or 0),
+        }
+    except Exception as exc:
+        logger.warning(f"Database keepalive ping failed: {exc}")
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {
+            "status": "degraded",
+            "database": "disconnected",
+            "error": str(exc),
+        }
 
